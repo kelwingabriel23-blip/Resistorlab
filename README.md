@@ -1,6 +1,6 @@
 # Resistor Lab
 
-Calculadora de circuitos resistivos com o Professor de Cálculos. App Android que funciona sem internet (só o Professor com IA, opcional, usa a rede).
+App de estudo, montagem e simulação de eletrônica, com o Professor de Cálculos (versão 1.3). App Android que funciona sem internet (só o Professor com IA, opcional, usa a rede).
 
 ## Como gerar o APK
 
@@ -24,6 +24,10 @@ desinstale a versão anterior (isso apaga o histórico).
 - `engine.js`: série, paralelo, Lei de Ohm, potência e base do Professor
 - `mixed.js`, `mixed-ui.js`: circuitos mistos e desafios mistos
 - `network.js`, `network-ui.js`: ponte, triângulo/estrela, várias fontes (análise nodal) e seus desafios
+- `builder.js`, `builder-ui.js`: Montador Visual (dados, ligações, curto/aberto, simulação nodal e tela com arraste)
+- `decoder.js`, `decoder-ui.js`: decodificador de cores de 4, 5 e 6 faixas (IEC 60062:2016)
+- `library.js`, `library-ui.js`, `diagrams.js`: Biblioteca de Eletrônica
+- `challenges.js`, `challenges-ui.js`: Modo Desafios (pontos, XP, sequência, histórico)
 - `ai.js`, `ai-ui.js`: Professor com IA (opcional)
 - `app.js`, `style.css`: telas e aparência
 - `java/.../MainActivity.java`, `AiBridge.java`, `AiClient.java`: app Android, chave criptografada e chamada à API
@@ -38,7 +42,14 @@ desinstale a versão anterior (isso apaga o histórico).
 Esse modelo (cada pessoa com a própria chave) serve para uso pessoal. Para distribuir o app a outras pessoas com IA incluída,
 é preciso um servidor próprio que guarde a chave. Nunca coloque uma chave dentro do APK nem no repositório.
 
+## Dados salvos no aparelho
+Cálculos recentes e salvos, preferências, circuitos do montador (e o rascunho da grade), cores do decodificador,
+exercícios acertados e o progresso dos desafios ficam no armazenamento local do app. Desinstalar o app apaga tudo.
+
 ## Limites
+- Montador: fonte de tensão contínua, resistor, interruptor, emenda e fios ideais; até 60 componentes e 120 fios.
+  Não tem fonte de corrente, capacitor, diodo, LED nem transistor. Esses componentes aparecem só na Biblioteca.
+- A aula passo a passo do montador funciona com um único circuito alimentado, com até 16 nós e 40 componentes.
 - Circuitos de corrente contínua com resistores e fontes ideais. Sem capacitores, indutores, diodos, corrente alternada ou fontes controladas.
 - Circuito livre: até 40 componentes e 16 nós.
 - A redução passo a passo entre dois pontos usa série, paralelo e estrela → triângulo. Em redes que isso não reduz, o valor e a explicação vêm do método nodal.

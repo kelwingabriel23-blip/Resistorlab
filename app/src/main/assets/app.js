@@ -76,6 +76,20 @@
     go: go, render: render, wire: wire, txt: txt, actions: actions, checkScreen: checkScreen });
   var Teacher = window.AIUI({ h: h, btn: btn, card: card, add: add, field: field, select: select, errorBox: errorBox, showError: showError, toast: toast, store: store, go: go, render: render });
 
+  var Montador = window.BuilderUI({ h: h, btn: btn, card: card, add: add, field: field, select: select, numInput: numInput, raw: raw, toast: toast, store: store, go: go,
+    record: record, lessonScreen: lessonScreen, openNetwork: function (input) { Net.screen(input, true); } });
+
+  var Decodificador = window.DecoderUI({ h: h, btn: btn, card: card, add: add, field: field, select: select, store: store, go: go, render: render,
+    useSeries: function (type, r) { circuitScreen(type, { resistors: [r, { value: null, unit: 'Ω' }], known: 'none' }); },
+    useOhm: function (r) { ohmScreen(null, r); },
+    useBuilder: function (r) { Montador.addResistor(r.value, r.unit); } });
+
+  var Biblioteca = window.LibraryUI({ h: h, btn: btn, card: card, add: add, field: field, select: select, numInput: numInput, store: store, go: go, render: render,
+    tool: function (name) { ({ series: function () { circuitScreen('series'); }, parallel: function () { circuitScreen('parallel'); }, mixed: function () { Mixed.screen(); }, ohm: function () { ohmScreen(); }, power: function () { powerScreen(); }, decoder: Decodificador.screen, builder: Montador.screen })[name](); } });
+
+  var Desafios = window.ChallengesUI({ h: h, btn: btn, card: card, add: add, field: field, select: select, numInput: numInput, read: read, errorBox: errorBox, showError: showError, toast: toast, store: store, go: go, render: render,
+    get units() { return ANSWER_UNITS; }, problemCard: function (type, input) { return problemCard(type, input); }, lessonScreen: lessonScreen, openBuilder: function (doc, name) { Montador.open(doc, name); } });
+
   /* ---------- diagramas ---------- */
   function zig(x, y) { return 'M' + x + ' ' + y + 'h6l4 -9l8 18l8 -18l8 18l8 -18l4 9h6'; } /* largura 52 */
   function txt(x, y, t, color) { return '<text x="' + x + '" y="' + y + '" text-anchor="middle" font-size="11" font-family="monospace" fill="' + (color || '#e6f1ff') + '">' + t + '</text>'; }
@@ -144,13 +158,26 @@
       s.unshift({ kind: entry.kind, input: entry.input, name: name.value.trim() || entry.name, summary: entry.summary, at: Date.now() });
       store.set('saved', s); saveArea.hidden = true; toast('Cálculo salvo');
     }, 'primary'));
-    return [btn('🎓 Aprender como foi feito', function () { lessonScreen(c); }, 'learn'), btn('Salvar cálculo', function () { saveArea.hidden = !saveArea.hidden; }), saveArea];
+    return [btn('🎓 Aprender como foi feito', function () { lessonScreen(c); }, 'learn'), btn('Salvar cálculo', function () { saveArea.hidden = !saveArea.hidden; }), saveArea, toBuilderButton(c)];
+  }
+  /* leva o circuito calculado para o montador visual, quando ele puder ser desenhado lá */
+  function builderDoc(c) {
+    if (c.kind === 'series' || c.kind === 'parallel') return { doc: window.Builder.fromTree({ type: c.kind, items: c.input.resistors.map(function (r) { return { type: 'R', value: r.value, unit: r.unit }; }) }, c.V === null ? 12 : c.V), assumed: c.V === null };
+    if (c.kind === 'mixed') return { doc: window.Builder.fromTree(c.input.tree, c.V === null ? 12 : c.V), assumed: c.V === null };
+    if (c.kind === 'network' && c.mode === 'solve') return { doc: window.Builder.fromNetwork(c.input), assumed: false };
+    return null;
+  }
+  function toBuilderButton(c) {
+    if (['series', 'parallel', 'mixed', 'network'].indexOf(c.kind) < 0 || (c.kind === 'network' && (c.mode !== 'solve' || c.input.components.some(function (x) { return x.type === 'I'; })))) return null;
+    return btn('🔧 Ver no Montador Visual', function () {
+      try { var r = builderDoc(c); Montador.open(r.doc, ''); if (r.assumed) toast('Sem tensão informada: usei uma fonte de 12 V.'); } catch (e) { toast(e.message); }
+    });
   }
 
   /* ---------- início ---------- */
   function mini(type) {
     var r = function (x, y) { return zig(x, y).replace(/^M[^h]+/, 'M' + x + ' ' + y); };
-    var p = type === 'network' ? wire('M4 30L59 4L114 30L59 56ZM59 4V19l-5 3l10 5l-10 5l10 5l-5 3V56') : type === 'mixed' ? wire(r(2, 30) + 'M54 30h8M62 14v32M114 14v32M114 30h4' + r(62, 14) + r(62, 46)) : type === 'series' ? wire('M2 30h8' + zig(10, 30).replace(/^M[^h]+/, '') + 'h4' + zig(66, 30).replace(/^M[^h]+/, '').replace(/h6$/, 'h2')) : wire('M2 30h14V14h8' + zig(24, 14).replace(/^M[^h]+/, '') + 'h8v32h-8M16 30v16h8' + zig(24, 46).replace(/^M[^h]+/, '') + 'M84 30h14');
+    var p = type === 'builder' ? wire('M14 21V12H36' + zig(36, 12).replace(/^M[^h]+/, '') + 'H104V48H14V39') + '<circle cx="14" cy="30" r="9" fill="#0a1529" stroke="#e6f1ff" stroke-width="2"/>' + [[14, 12], [104, 12], [104, 48]].map(function (q) { return '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="4" fill="#25e3ff"/>'; }).join('') : type === 'network' ? wire('M4 30L59 4L114 30L59 56ZM59 4V19l-5 3l10 5l-10 5l10 5l-5 3V56') : type === 'mixed' ? wire(r(2, 30) + 'M54 30h8M62 14v32M114 14v32M114 30h4' + r(62, 14) + r(62, 46)) : type === 'series' ? wire('M2 30h8' + zig(10, 30).replace(/^M[^h]+/, '') + 'h4' + zig(66, 30).replace(/^M[^h]+/, '').replace(/h6$/, 'h2')) : wire('M2 30h14V14h8' + zig(24, 14).replace(/^M[^h]+/, '') + 'h8v32h-8M16 30v16h8' + zig(24, 46).replace(/^M[^h]+/, '') + 'M84 30h14');
     return h('div', { html: '<svg viewBox="0 0 118 60" aria-hidden="true">' + p + '</svg>', style: 'width:96px;flex:none' });
   }
   function hero(type, title, sub) {
@@ -163,7 +190,11 @@
       hero('parallel', 'Circuito em Paralelo', 'A corrente se divide em ramos'),
       hero('mixed', 'Circuito Misto', 'Série e paralelo no mesmo circuito'),
       hero('network', 'Circuito Livre', 'Ponte, triângulo, estrela e várias fontes'),
+      h('button', { type: 'button', className: 'hero', on: { click: Montador.screen } }, mini('builder'), h('div', {}, h('b', {}, 'Montador Visual'), h('span', {}, 'Arraste peças, ligue fios e simule'))),
+      h('button', { type: 'button', className: 'hero', on: { click: Desafios.screen } }, h('div', { className: 'medal', 'aria-hidden': 'true' }, '★'), h('div', {}, h('b', {}, 'Modo Desafios'), h('span', {}, Desafios.summary()))),
       h('div', { className: 'grid' },
+        tile('▮▮▮', 'Decodificador', 'Cores de 4, 5 e 6 faixas', Decodificador.screen),
+        tile('▤', 'Biblioteca', '14 temas com exercícios', Biblioteca.screen),
         tile('🎓', 'Professor de Cálculos', 'Exemplos, desafios e correção', professorScreen),
         tile('?', 'Aprender', 'Fórmulas e eletrônica básica', learnScreen),
         tile('V=RI', 'Lei de Ohm', 'Tensão, corrente, resistência', ohmScreen),
@@ -178,7 +209,7 @@
   function blank() { return { value: '', unit: 'Ω' }; }
   function formFrom(input) {
     if (!input) return { rows: [blank(), blank()], known: 'V', source: '' };
-    return { rows: input.resistors.map(function (r) { return { value: raw(r.value), unit: r.unit }; }), known: input.known, source: input.known === 'none' ? '' : raw(input.source) };
+    return { rows: input.resistors.map(function (r) { return { value: r.value === null ? '' : raw(r.value), unit: r.unit }; }), known: input.known, source: input.known === 'none' ? '' : raw(input.source) };
   }
   function parseForm(form) {
     var input = {
@@ -341,6 +372,7 @@
       var toggle = h('input', { type: 'checkbox', id: 'beg', checked: beginner(), on: { change: function () { store.set('beginner', toggle.checked); toast(toggle.checked ? 'Modo iniciante ligado' : 'Modo iniciante desligado'); } } });
       var score = store.get('score', { right: 0 });
       add(main, card(h('p', {}, 'Seu professor particular de eletrônica. Escolha um exemplo guiado, resolva um desafio ou use uma calculadora e toque em "Aprender como foi feito".'), h('div', { className: 'switch' }, toggle, h('label', { htmlFor: 'beg' }, 'Modo iniciante'))),
+        btn('★ Ir ao Modo Desafios (pontos e XP)', Desafios.screen, 'learn'),
         card(h('h2', {}, 'Modo desafio'), h('p', { className: 'muted' }, 'Desafios resolvidos: ' + score.right), [[null, 'Série e paralelo'], ['mixed', 'Misto'], ['network', 'Ponte e várias fontes']].map(function (kind) {
           return h('div', { className: 'stack', 'data-kind': kind[0] || 'basic' }, h('h3', {}, kind[1]), h('div', { className: 'row' }, [[1, 'Fácil'], [2, 'Médio'], [3, 'Difícil']].map(function (l) { return btn(l[1], function () { challengeScreen(l[0], kind[0]); }); })));
         })),
@@ -391,8 +423,9 @@
     }, 'primary'), btn('Limpar valores', function () { state.text = {}; state.result = null; render(false); toast('Valores limpos'); })), out);
     if (state.result) paintPair(state.result);
   }
-  function ohmScreen(c) {
+  function ohmScreen(c, preset) {
     var state = { target: 'I', text: {}, unit: 'Ω', result: null };
+    if (preset) { state.text.R = raw(preset.value); state.unit = preset.unit; }
     if (c && c.values) { state.target = c.target; state.result = c; c.given.forEach(function (k) { state.text[k] = raw(c.values[k]); }); }
     go('Lei de Ohm', function (main) {
       var picker = field('O que você quer descobrir?', select([['V', 'Tensão (V)'], ['I', 'Corrente (I)'], ['R', 'Resistência (R)']], state.target, function (v) { state.target = v; state.text = {}; state.result = null; render(false); }));
@@ -466,6 +499,7 @@
   ];
   function learnScreen() {
     go('Aprender', function (main) {
+      add(main, btn('📚 Abrir a Biblioteca de Eletrônica', Biblioteca.screen, 'learn'));
       TOPICS.forEach(function (t, i) { add(main, h('details', { className: 'card', open: i === 0 }, h('summary', {}, t[0]), h('p', {}, t[1]), t[2] ? h('div', { className: 'formula', style: 'white-space:pre-line' }, t[2]) : null)); });
       add(main, btn('Praticar com o Professor', professorScreen, 'primary'));
     });

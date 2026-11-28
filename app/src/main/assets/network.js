@@ -512,6 +512,8 @@
   }
 
   L.network = network;
+  /* núcleo do método nodal, usado também pelo simulador do montador visual */
+  L.nodal = { potentials: potentials, element: element, loops: loops, exact: exact, num: num, add: add, sub: sub, neg: neg, mul: mul, isZero: isZero, ZERO: ZERO };
   L.networkLesson = lesson;
   L.networkFields = fields;
   L.networkDiagnose = diagnose;
