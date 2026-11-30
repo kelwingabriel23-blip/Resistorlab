@@ -2,7 +2,7 @@
 window.BuilderUI = function (ui) {
   'use strict';
   var L = window.Lab, B = window.Builder, h = ui.h, btn = ui.btn, card = ui.card, add = ui.add, field = ui.field, select = ui.select, numInput = ui.numInput, store = ui.store, toast = ui.toast;
-  var U = 20;                      /* unidades do desenho por casa da grade */
+  var Bd = window.Board, U = Bd.U, pos = Bd.pos, terminalAt = Bd.terminalAt;
   var state = null;                /* circuito aberto: vale enquanto o app está aberto; o rascunho vai para o disco */
 
   function boot() {
@@ -14,91 +14,6 @@ window.BuilderUI = function (ui) {
   }
   var doc = function () { return state.hist.get(); };
   function persist() { store.set('builder.draft', { doc: doc(), name: state.name, savedId: state.savedId }); }
-
-  /* ---------- desenho ---------- */
-  var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
-  function label(x, y, text, color, anchor, size) { return '<text x="' + x + '" y="' + y + '" text-anchor="' + (anchor || 'middle') + '" font-size="' + (size || 12) + '" font-family="monospace" fill="' + (color || '#e6f1ff') + '" paint-order="stroke" stroke="#040a17" stroke-width="3">' + esc(text) + '</text>'; }
-  var pos = function (d, end) { var t = B.terminal(B.find(d, end[0]), end[1]); return { x: t.x * U, y: t.y * U }; };
-  /* traçados guardados: durante o arraste, só os fios da peça que se move são recalculados */
-  var cache = { doc: null, routes: {} };
-  function route(d, w) {
-    var key = w.id + ' ' + [w.a, w.b].map(function (e) { var t = B.terminal(B.find(d, e[0]), e[1]); return e[0] + ':' + e[1] + '@' + t.x + ',' + t.y; }).join(' ');
-    if (d === doc() && cache.doc !== d) cache = { doc: d, routes: {} };
-    return cache.routes[key] || (cache.routes[key] = B.route(d, w).map(function (c) { return { x: c.x * U, y: c.y * U }; }));
-  }
-  var path = function (pts) { return 'M' + pts.map(function (p) { return p.x + ' ' + p.y; }).join('L'); };
-
-  function drawing(d, sim, opts) {
-    var bad = {}, out = '', size = B.SIZE * U;
-    sim.issues.forEach(function (i) { if (i.level === 'error') i.ids.forEach(function (id) { bad[id] = true; }); });
-    var open = {}; sim.open.forEach(function (e) { open[e[0] + ':' + e[1]] = true; });
-    out += '<defs><pattern id="bgrid" width="' + U + '" height="' + U + '" patternUnits="userSpaceOnUse"><path d="M' + U + ' 0H0V' + U + '" fill="none" stroke="#16325f" stroke-width="1"/></pattern></defs>';
-    out += '<rect x="0" y="0" width="' + size + '" height="' + size + '" fill="url(#bgrid)" stroke="#2f7bff" stroke-width="2"/>';
-    d.wires.forEach(function (w) {
-      var sel = state.selected === w.id, color = bad[w.id] ? '#ff6b81' : sel ? '#ffffff' : '#25e3ff';
-      out += '<path data-wire="' + w.id + '" d="' + path(route(d, w)) + '" fill="none" stroke="' + color + '" stroke-width="' + (sel || bad[w.id] ? 4 : 2.5) + '" stroke-linejoin="round"' + (bad[w.id] ? ' stroke-dasharray="8 4"' : '') + '/>';
-    });
-    d.parts.forEach(function (p) {
-      var x = p.x * U, y = p.y * U, sel = state.selected === p.id, r = sim.results[p.id];
-      var color = bad[p.id] ? '#ff6b81' : sel ? '#ffffff' : '#9fc4ff', body = '';
-      if (p.type === 'V') body = '<path d="M-40 0H-17M17 0H40"/><circle r="17" fill="#0a1529"/>';
-      if (p.type === 'R') body = '<path d="M-40 0H-24l4 -10l8 20l8 -20l8 20l8 -20l8 20l4 -10H40"/>';
-      if (p.type === 'S') body = '<path d="M-40 0H-17M17 0H40' + (p.closed ? 'M-17 0H17' : 'M-17 0L13 -18') + '"/><circle cx="-17" cy="0" r="3"/><circle cx="17" cy="0" r="3"/>';
-      out += '<g data-part="' + p.id + '" data-type="' + p.type + '" data-name="' + p.name + '">';
-      if (sel && p.type !== 'J') out += '<rect x="-46" y="-24" width="92" height="48" rx="10" fill="#2f7bff2e" stroke="#25e3ff" stroke-dasharray="5 4" transform="translate(' + x + ' ' + y + ') rotate(' + p.rot * 90 + ')"/>';
-      if (p.type !== 'J') out += '<g transform="translate(' + x + ' ' + y + ') rotate(' + p.rot * 90 + ')" fill="none" stroke="' + color + '" stroke-width="2.5" stroke-linejoin="round">' + body + '</g>';
-      if (p.type === 'V') { /* sinais sempre em pé: + do lado do terminal 0 */
-        var a = pos(d, [p.id, 0]), dx = (a.x - x) / 40, dy = (a.y - y) / 40;
-        out += label(x + dx * 8, y + dy * 8 + 5, '+', '#25e3ff', 'middle', 15) + label(x - dx * 8, y - dy * 8 + 5, '−', '#e6f1ff', 'middle', 15);
-      }
-      if (p.type !== 'J') {
-        var title = p.name + (p.type === 'S' ? (p.closed ? ' fechado' : ' aberto') : ''), value = p.type === 'S' ? '' : L.fmt(p.value) + ' ' + p.unit;
-        var live = opts.values && r && p.type !== 'S' ? L.eng(Math.abs(r.I), 'A', 3) : '';
-        if (p.rot % 2 === 0) out += label(x, y - 23, title + (value ? ' · ' + value : ''), color) + (live ? label(x, y + 31, live, '#3ce6a4') : '');
-        else out += label(x + 24, y - 8, title, color, 'start') + (value ? label(x + 24, y + 7, value, color, 'start') : '') + (live ? label(x + 24, y + 22, live, '#3ce6a4', 'start') : '');
-        if (opts.values && p.type === 'R' && r && Math.abs(r.I) > 1e-12) { /* seta: sentido da corrente convencional */
-          var from = pos(d, [p.id, r.I > 0 ? 0 : 1]), ux = (x - from.x) / 40, uy = (y - from.y) / 40, cx = x - ux * 31, cy = y - uy * 31;
-          out += '<path class="flow" d="M' + (cx + ux * 6) + ' ' + (cy + uy * 6) + 'L' + (cx - ux * 4 - uy * 6) + ' ' + (cy - uy * 4 + ux * 6) + 'L' + (cx - ux * 4 + uy * 6) + ' ' + (cy - uy * 4 - ux * 6) + 'Z" fill="#3ce6a4"/>';
-        }
-      } else out += label(x, y - 11, p.name, sel ? '#ffffff' : '#8fa8cc', 'middle', 10);
-      for (var t = 0; t < B.terminalCount(p); t++) {
-        var q = pos(d, [p.id, t]), k = p.id + ':' + t, isOpen = open[k];
-        var pend = state.pending && state.pending[0] === p.id && state.pending[1] === t, target = opts.target && opts.target[0] === p.id && opts.target[1] === t;
-        if (pend || target) out += '<circle cx="' + q.x + '" cy="' + q.y + '" r="13" fill="#ffffff22" stroke="#ffffff" stroke-width="2"/>';
-        out += '<circle data-terminal="' + k + '" cx="' + q.x + '" cy="' + q.y + '" r="' + (p.type === 'J' ? 6 : 5) + '" fill="' + (isOpen ? '#040a17' : bad[p.id] ? '#ff6b81' : '#25e3ff') + '" stroke="' + (isOpen ? '#ffc857' : bad[p.id] ? '#ff6b81' : '#25e3ff') + '" stroke-width="' + (isOpen ? 2.5 : 1) + '"/>';
-      }
-      out += '</g>';
-    });
-    if (opts.rubber) out += '<path d="M' + opts.rubber[0].x + ' ' + opts.rubber[0].y + 'L' + opts.rubber[1].x + ' ' + opts.rubber[1].y + '" stroke="#ffffff" stroke-width="2.5" stroke-dasharray="6 5" fill="none"/>';
-    return out;
-  }
-
-  /* ---------- o que está sob o dedo ---------- */
-  function segmentDistance(p, a, b) {
-    var dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy, t = len ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len)) : 0;
-    return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
-  }
-  function terminalAt(d, point, radius) {
-    var best = null, dist = radius;
-    d.parts.forEach(function (p) { for (var t = 0; t < B.terminalCount(p); t++) { var q = pos(d, [p.id, t]), s = Math.hypot(point.x - q.x, point.y - q.y); if (s <= dist) { dist = s; best = [p.id, t]; } } });
-    return best;
-  }
-  function hit(d, point, scale) {
-    var term = terminalAt(d, point, Math.min(24, Math.max(13, 18 / scale))), part = null, near = Infinity;
-    d.parts.forEach(function (p) {
-      var s = p.type === 'J' ? Math.hypot(point.x - p.x * U, point.y - p.y * U) : segmentDistance(point, pos(d, [p.id, 0]), pos(d, [p.id, 1]));
-      if (s <= Math.max(18, 14 / scale) && s < near) { near = s; part = p; }
-    });
-    if (term) {
-      var owner = B.find(d, term[0]);
-      if (owner.type === 'J') return { kind: 'junction', id: term[0], terminal: term };
-      return { kind: 'terminal', id: term[0], terminal: term };
-    }
-    if (part) return { kind: part.type === 'J' ? 'junction' : 'part', id: part.id, terminal: part.type === 'J' ? [part.id, 0] : null };
-    var wireHit = null, wd = Math.max(9, 11 / scale);
-    d.wires.forEach(function (w) { var pts = route(d, w); for (var i = 1; i < pts.length; i++) { var s = segmentDistance(point, pts[i - 1], pts[i]); if (s < wd) { wd = s; wireHit = w.id; } } });
-    return wireHit ? { kind: 'wire', id: wireHit } : { kind: 'empty' };
-  }
 
   /* lugar livre perto de (x, y), em casas */
   function freeSpot(d, x, y) {
@@ -121,26 +36,15 @@ window.BuilderUI = function (ui) {
     var undoBtn = btn('↶ Desfazer', function () { state.hist.undo(); after(); }, 'small'), redoBtn = btn('↷ Refazer', function () { state.hist.redo(); after(); }, 'small');
 
     function size() { return { w: svg.clientWidth || 320, h: svg.clientHeight || 380 }; }
-    function fit() {
-      var d = doc(), s = size(), x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      d.parts.forEach(function (p) { x0 = Math.min(x0, p.x - 4); x1 = Math.max(x1, p.x + 4); y0 = Math.min(y0, p.y - 3); y1 = Math.max(y1, p.y + 3); });
-      if (!d.parts.length) { x0 = 0; y0 = 0; x1 = 18; y1 = 20; }
-      var scale = Math.min(s.w / ((x1 - x0) * U), s.h / ((y1 - y0) * U), 1.25); scale = Math.max(scale, 0.28);
-      state.view = { cx: (x0 + x1) / 2 * U, cy: (y0 + y1) / 2 * U, scale: scale };
-    }
-    function setBox() {
-      var s = size(), v = state.view, w = s.w / v.scale, hh = s.h / v.scale;
-      svg.setAttribute('viewBox', (v.cx - w / 2) + ' ' + (v.cy - hh / 2) + ' ' + w + ' ' + hh);
-    }
-    function zoom(factor) { state.view.scale = Math.max(0.28, Math.min(2.5, state.view.scale * factor)); setBox(); }
-    function toWorld(e) {
-      var r = svg.getBoundingClientRect(), v = state.view;
-      return { x: v.cx + (e.clientX - r.left - r.width / 2) / v.scale, y: v.cy + (e.clientY - r.top - r.height / 2) / v.scale };
-    }
+    function fit() { var s = size(); state.view = Bd.fit(doc(), s.w, s.h); }
+    function setBox() { var s = size(); svg.setAttribute('viewBox', Bd.viewBox(state.view, s.w, s.h)); }
+    function zoom(factor) { state.view.scale = Bd.clampScale(state.view.scale * factor); setBox(); }
+    function toWorld(e) { return Bd.toWorld(state.view, svg.getBoundingClientRect(), e.clientX, e.clientY); }
     function paintBoard(d, opts) {
       var s = d === doc() ? sim : B.simulate(d);
       opts = opts || {}; opts.values = showValues && s.status === 'ok';
-      svg.innerHTML = drawing(d, s, opts); setBox();
+      opts.selected = state.selected; opts.pending = state.pending; opts.committed = doc();
+      svg.innerHTML = Bd.drawing(d, s, opts); setBox();
     }
     function refresh() {
       sim = B.simulate(doc());
@@ -165,14 +69,14 @@ window.BuilderUI = function (ui) {
       var count = Object.keys(pointers).length;
       if (count === 2) { gesture = { kind: 'pinch', start: distance(), scale: state.view.scale }; paintBoard(doc()); return; }
       if (count > 2) return;
-      var point = toWorld(e), target = hit(doc(), point, state.view.scale);
+      var point = toWorld(e), target = Bd.hit(doc(), point, state.view.scale, doc());
       gesture = { kind: 'down', id: e.pointerId, x: e.clientX, y: e.clientY, point: point, target: target, view: { cx: state.view.cx, cy: state.view.cy }, moved: false };
     });
     svg.addEventListener('pointermove', function (e) {
       if (!pointers[e.pointerId]) return;
       pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
       if (!gesture) return;
-      if (gesture.kind === 'pinch') { if (Object.keys(pointers).length === 2 && gesture.start > 0) { state.view.scale = Math.max(0.28, Math.min(2.5, gesture.scale * distance() / gesture.start)); setBox(); } return; }
+      if (gesture.kind === 'pinch') { if (Object.keys(pointers).length === 2 && gesture.start > 0) { state.view.scale = Bd.clampScale(gesture.scale * distance() / gesture.start); setBox(); } return; }
       if (e.pointerId !== gesture.id) return;
       if (!gesture.moved && Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) < 7) return;
       gesture.moved = true;
@@ -212,6 +116,7 @@ window.BuilderUI = function (ui) {
         else { state.pending = state.pending ? null : t.terminal; state.selected = t.id; refresh(); }
       } else { state.pending = null; state.selected = t.id || null; refresh(); }
     }
+    Bd.noGhostClick(svg);
     svg.addEventListener('pointerup', function (e) { release(e, false); });
     svg.addEventListener('pointercancel', function (e) { release(e, true); });
 
@@ -295,6 +200,8 @@ window.BuilderUI = function (ui) {
         nodes.push(btn('🎓 Aprender como foi feito', lesson(function (t, c) { ui.record(c); ui.lessonScreen(c); }), 'learn'), btn('Abrir no Circuito Livre', lesson(function (t) { ui.openNetwork(t.input); }), 'small'));
         nodes.push(h('p', { className: 'muted' }, 'Setas verdes mostram o sentido convencional da corrente. A tabela mostra os valores sem sinal.'));
       }
+      var measure = btn('🔬 Medir no Laboratório', function () { persist(); ui.openLab(); }, 'learn'); measure.id = 'toLab';
+      nodes.push(measure);
       add(simBox, card(nodes));
     }
 

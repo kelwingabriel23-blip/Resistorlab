@@ -77,7 +77,13 @@
   var Teacher = window.AIUI({ h: h, btn: btn, card: card, add: add, field: field, select: select, errorBox: errorBox, showError: showError, toast: toast, store: store, go: go, render: render });
 
   var Montador = window.BuilderUI({ h: h, btn: btn, card: card, add: add, field: field, select: select, numInput: numInput, raw: raw, toast: toast, store: store, go: go,
-    record: record, lessonScreen: lessonScreen, openNetwork: function (input) { Net.screen(input, true); } });
+    record: record, lessonScreen: lessonScreen, openNetwork: function (input) { Net.screen(input, true); }, openLab: function () { Laboratorio.openDraft(); } });
+
+  /* ---------- laboratório e bancada de componentes (lab-ui.js, parts-ui.js) ---------- */
+  var Laboratorio = window.LabUI({ h: h, btn: btn, card: card, add: add, field: field, select: select, numInput: numInput, raw: raw, toast: toast, store: store, go: go,
+    openBuilder: Montador.screen, sendToBuilder: function (doc, name) { Montador.open(doc, name); }, openParts: function () { Componentes.screen(); } });
+  var Componentes = window.PartsUI({ h: h, btn: btn, card: card, add: add, go: go,
+    openLab: function () { Laboratorio.screen(); }, openBuilder: function () { Montador.screen(); }, openArticle: function (id) { Biblioteca.article(id); } });
 
   var Decodificador = window.DecoderUI({ h: h, btn: btn, card: card, add: add, field: field, select: select, store: store, go: go, render: render,
     useSeries: function (type, r) { circuitScreen(type, { resistors: [r, { value: null, unit: 'Ω' }], known: 'none' }); },
@@ -191,8 +197,10 @@
       hero('mixed', 'Circuito Misto', 'Série e paralelo no mesmo circuito'),
       hero('network', 'Circuito Livre', 'Ponte, triângulo, estrela e várias fontes'),
       h('button', { type: 'button', className: 'hero', on: { click: Montador.screen } }, mini('builder'), h('div', {}, h('b', {}, 'Montador Visual'), h('span', {}, 'Arraste peças, ligue fios e simule'))),
+      h('button', { type: 'button', className: 'hero', id: 'homeLab', on: { click: Laboratorio.screen } }, h('div', { className: 'labicon', 'aria-hidden': 'true' }, h('b', {}, '12.00'), h('i', {}, 'V⎓')), h('div', {}, h('b', {}, 'Laboratório Eletrônico'), h('span', {}, 'Bancada virtual com multímetro: meça os seus circuitos'))),
       h('button', { type: 'button', className: 'hero', on: { click: Desafios.screen } }, h('div', { className: 'medal', 'aria-hidden': 'true' }, '★'), h('div', {}, h('b', {}, 'Modo Desafios'), h('span', {}, Desafios.summary()))),
       h('div', { className: 'grid' },
+        tile('⏚', 'Bancada de Componentes', 'Símbolos, terminais e cuidados', Componentes.screen),
         tile('▮▮▮', 'Decodificador', 'Cores de 4, 5 e 6 faixas', Decodificador.screen),
         tile('▤', 'Biblioteca', '14 temas com exercícios', Biblioteca.screen),
         tile('🎓', 'Professor de Cálculos', 'Exemplos, desafios e correção', professorScreen),

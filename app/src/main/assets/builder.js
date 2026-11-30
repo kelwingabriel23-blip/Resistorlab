@@ -3,6 +3,7 @@
   'use strict';
   var node = typeof module !== 'undefined' && module.exports;
   var L = node ? require('./network.js') : root.Lab;
+  var S = node ? require('./sim.js') : root.Sim;
   var SIZE = 60;                 /* grade de SIZE x SIZE casas */
   var LIMIT = { parts: 60, wires: 120 };
   var TYPES = {
@@ -194,44 +195,24 @@
     return { netOf: netOf, parts: parts, open: open, issues: issues };
   }
 
-  /* ---------- simulação ---------- */
+  /* valor em unidades do SI como fração exata (o motor não usa ponto flutuante) */
+  var exactValue = function (c) { return L.nodal.mul(L.nodal.exact(c.shown), L.nodal.exact(String(TYPES[c.type].units[c.unit]))); };
+
+  /* ---------- simulação (o cálculo é feito pelo motor, em sim.js) ---------- */
   function simulate(doc) {
     var a = analyze(doc), N = L.nodal;
     var out = { status: 'ok', issues: a.issues, open: a.open, netOf: a.netOf, results: {}, voltages: {}, groups: [], checks: [] };
     if (a.issues.some(function (i) { return i.level === 'error'; })) { out.status = 'short'; return out; }
     if (!a.parts.some(function (c) { return c.type === 'V'; })) { out.status = 'nosource'; return out; }
-    var live = a.parts.filter(function (c) { return c.a !== c.b; });
     a.parts.forEach(function (c) { if (c.a === c.b) out.results[c.id] = { name: c.name, type: c.type, V: 0, I: 0, P: 0 }; });
-    var g = finder(); live.forEach(function (c) { g.join(c.a, c.b); });
-    var groups = {}; live.forEach(function (c) { var r = g.find(c.a); (groups[r] = groups[r] || []).push(c); });
-    var kcl = true, kvl = true, balance = true, groupOf = {};
-    Object.keys(groups).forEach(function (r, index) {
-      var comps = groups[r].map(function (c) { return { id: c.id, name: c.name, type: c.type, a: c.a, b: c.b, value: c.value, q: N.mul(N.exact(c.shown), N.exact({ 1: '1', 1000: '1000', 1000000: '1000000', 0.001: '0.001' }[TYPES[c.type].units[c.unit]])) }; });
-      var nets = []; comps.forEach(function (c) { [c.a, c.b].forEach(function (n) { groupOf[n] = index; if (nets.indexOf(n) < 0) nets.push(n); }); });
-      var source = comps.filter(function (c) { return c.type === 'V'; })[0];
-      if (!source) { comps.forEach(function (c) { out.results[c.id] = { name: c.name, type: c.type, V: 0, I: 0, P: 0 }; }); return; }
-      var ground = source.b, sol = N.potentials(comps, nets, ground), exact = {};
-      nets.forEach(function (n) { out.voltages[n] = N.num(sol.v[n]); });
-      comps.forEach(function (c) { var e = N.element(c, sol); exact[c.id] = e; out.results[c.id] = { name: c.name, type: c.type, V: N.num(e.u), I: N.num(e.i), P: N.num(e.p) }; });
-      out.groups.push({ nets: nets, ground: ground, ids: comps.map(function (c) { return c.id; }), comps: comps });
-      /* Kirchhoff, com frações exatas */
-      nets.forEach(function (n) {
-        var total = N.ZERO;
-        comps.forEach(function (c) {
-          if (c.a !== n && c.b !== n) return;
-          var i = exact[c.id].i, leaving = c.type === 'R' ? (c.a === n ? i : N.neg(i)) : (c.a === n ? N.neg(i) : i);
-          total = N.add(total, leaving);
-        });
-        if (!N.isZero(total)) kcl = false;
-      });
-      N.loops(comps, nets).forEach(function (cycle) {
-        var total = N.ZERO;
-        cycle.forEach(function (s) { var u = s.c.type === 'V' ? s.c.q : N.mul(exact[s.c.id].i, s.c.q); total = N.add(total, s.from === s.c.a ? u : N.neg(u)); });
-        if (!N.isZero(total)) kvl = false;
-      });
-      var given = N.ZERO, used = N.ZERO;
-      comps.forEach(function (c) { if (c.type === 'R') used = N.add(used, exact[c.id].p); else given = N.add(given, exact[c.id].p); });
-      if (!N.isZero(N.sub(given, used))) balance = false;
+    var solved = S.solve(a.parts.filter(function (c) { return c.a !== c.b; }).map(function (c) { return { id: c.id, name: c.name, kind: c.type, a: c.a, b: c.b, value: c.value, q: exactValue(c) }; }));
+    var groupOf = {};
+    solved.islands.forEach(function (island, index) {
+      island.nodes.forEach(function (n) { groupOf[n] = index; });
+      if (!island.hasSource) { island.elements.forEach(function (c) { out.results[c.id] = { name: c.name, type: c.kind, V: 0, I: 0, P: 0 }; }); return; }
+      island.nodes.forEach(function (n) { out.voltages[n] = N.num(solved.potential[n]); });
+      island.elements.forEach(function (c) { var e = solved.elements[c.id]; out.results[c.id] = { name: c.name, type: c.kind, V: e.V, I: e.I, P: e.P }; });
+      out.groups.push({ nets: island.nodes, ground: island.ground, ids: island.elements.map(function (c) { return c.id; }), comps: island.elements.map(function (c) { return { id: c.id, name: c.name, type: c.kind, a: c.a, b: c.b, value: c.value, q: c.q }; }) });
     });
     /* interruptor aberto: tensão só é definida se os dois lados pertencem ao mesmo trecho alimentado */
     doc.parts.forEach(function (p) {
@@ -241,9 +222,9 @@
       out.results[p.id] = { name: p.name, type: 'S', closed: p.closed, V: known ? (p.closed || x === y ? 0 : out.voltages[x] - out.voltages[y]) : null, I: p.closed ? null : 0, P: p.closed ? 0 : 0 };
     });
     out.checks = [
-      { name: 'Lei das correntes (Kirchhoff)', ok: kcl, text: 'Em cada nó, a corrente que entra é igual à que sai.' },
-      { name: 'Lei das tensões (Kirchhoff)', ok: kvl, text: 'Em cada malha independente, a soma das tensões é zero.' },
-      { name: 'Potência', ok: balance, text: 'A potência líquida das fontes é igual à dissipada nos resistores.' }
+      { name: 'Lei das correntes (Kirchhoff)', ok: solved.checks.kcl, text: 'Em cada nó, a corrente que entra é igual à que sai.' },
+      { name: 'Lei das tensões (Kirchhoff)', ok: solved.checks.kvl, text: 'Em cada malha independente, a soma das tensões é zero.' },
+      { name: 'Potência', ok: solved.checks.power, text: 'A potência líquida das fontes é igual à dissipada nos resistores.' }
     ];
     return out;
   }
@@ -381,6 +362,6 @@
   }
   var SAMPLES = [['series', 'Série'], ['parallel', 'Paralelo'], ['bridge', 'Ponte de Wheatstone'], ['switch', 'Interruptor aberto'], ['short', 'Curto-circuito (demonstração)']];
 
-  var api = { SIZE: SIZE, LIMIT: LIMIT, TYPES: TYPES, SAMPLES: SAMPLES, create: create, find: find, terminal: terminal, terminalCount: terminalCount, addPart: addPart, movePart: movePart, rotatePart: rotatePart, removePart: removePart, removeWire: removeWire, connect: connect, setValue: setValue, toggleSwitch: toggleSwitch, history: history, load: load, analyze: analyze, simulate: simulate, toNetwork: toNetwork, fromTree: fromTree, fromNetwork: fromNetwork, route: route, obstruction: obstruction, sample: sample };
+  var api = { SIZE: SIZE, LIMIT: LIMIT, TYPES: TYPES, SAMPLES: SAMPLES, create: create, find: find, terminal: terminal, terminalCount: terminalCount, addPart: addPart, movePart: movePart, rotatePart: rotatePart, removePart: removePart, removeWire: removeWire, connect: connect, setValue: setValue, toggleSwitch: toggleSwitch, history: history, load: load, analyze: analyze, exactValue: exactValue, simulate: simulate, toNetwork: toNetwork, fromTree: fromTree, fromNetwork: fromNetwork, route: route, obstruction: obstruction, sample: sample };
   if (node) module.exports = api; else root.Builder = api;
 })(this);

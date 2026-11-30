@@ -1,6 +1,6 @@
 # Resistor Lab
 
-App de estudo, montagem e simulação de eletrônica, com o Professor de Cálculos (versão 1.3). App Android que funciona sem internet (só o Professor com IA, opcional, usa a rede).
+App de estudo, montagem, simulação e experimentação em eletrônica, com o Professor de Cálculos (versão 2.0). App Android que funciona sem internet (só o Professor com IA, opcional, usa a rede).
 
 ## Como gerar o APK
 
@@ -16,11 +16,33 @@ App de estudo, montagem e simulação de eletrônica, com o Professor de Cálcul
 3. Baixe `ResistorLab-apk` em **Artifacts**, extraia e instale `app-debug.apk` no celular.
    O Android pedirá permissão para instalar apps dessa origem.
 
+Se a aba **Actions** mostrar só a página "Get started", o arquivo do fluxo não foi enviado (pastas que começam com
+ponto costumam ficar ocultas). Use **Add file > Create new file**, digite o nome `.github/workflows/gerar-apk.yml`
+e cole o conteúdo desse arquivo.
+
 O APK de depuração serve para testes e uso pessoal. Para publicar na Play Store, é preciso gerar uma versão assinada (AAB).
 Cada compilação no GitHub pode usar uma chave de depuração diferente. Se a instalação de uma atualização falhar,
 desinstale a versão anterior (isso apaga o histórico).
 
+## Laboratório Eletrônico (2.0)
+- Abre o rascunho ou um circuito salvo do Montador, ou um exemplo. A bancada trabalha numa cópia: o original não muda.
+- Multímetro virtual: tensão DC, corrente DC (abrindo um fio e pondo o medidor em série), resistência (com a fonte
+  desligada), continuidade com limite configurável e potência calculada.
+- Sem leitura válida, o visor não mostra número: mostra traços, `OL` ou `ERR`, com o motivo.
+- Modo educativo (passo a passo e instrumento ideal) e modo avançado (escala manual, 2.000 ou 20.000 contagens,
+  resistência interna, tolerância informativa e tabela de tensões e correntes por ramo).
+- Bancada de Componentes: fichas de 9 componentes. Só resistor, interruptor e fonte são simulados.
+
 ## Estrutura (em `app/src/main/assets/`)
+Camadas: tela (`*-ui.js`, `board.js`), domínio (`builder.js`, `bench.js`), motor (`network.js`, `sim.js`),
+instrumento (`meter.js`), aprendizagem (`guide.js`, `parts.js`, `library.js`, `challenges.js`) e persistência (`app.js`).
+
+- `sim.js`: motor de corrente contínua (ramo aberto, curto, sem solução, indeterminado, Kirchhoff)
+- `bench.js`: sessão da bancada (pontas, fio aberto, terminais soltos, fonte, preferências, registro)
+- `meter.js`: regras de medição do multímetro virtual
+- `guide.js`: orientação e explicações do modo educativo
+- `board.js`: desenho do circuito, usado pelo Montador e pelo Laboratório
+- `lab-ui.js`, `parts.js`, `parts-ui.js`: tela do laboratório e bancada de componentes
 - `engine.js`: série, paralelo, Lei de Ohm, potência e base do Professor
 - `mixed.js`, `mixed-ui.js`: circuitos mistos e desafios mistos
 - `network.js`, `network-ui.js`: ponte, triângulo/estrela, várias fontes (análise nodal) e seus desafios
@@ -44,9 +66,15 @@ Esse modelo (cada pessoa com a própria chave) serve para uso pessoal. Para dist
 
 ## Dados salvos no aparelho
 Cálculos recentes e salvos, preferências, circuitos do montador (e o rascunho da grade), cores do decodificador,
-exercícios acertados e o progresso dos desafios ficam no armazenamento local do app. Desinstalar o app apaga tudo.
+exercícios acertados, o progresso dos desafios, a sessão da bancada e as preferências do laboratório ficam no
+armazenamento local do app. A versão 2.0 não altera o formato dos dados anteriores; ela só acrescenta
+`rl.lab.session` e `rl.lab.prefs`. Desinstalar o app apaga tudo.
 
 ## Limites
+- Laboratório: só corrente contínua em regime permanente, com resistor, fonte de tensão ideal, interruptor e fio.
+  Capacitor, indutor, diodo, LED e transistor não são simulados. As fontes não têm resistência interna.
+- Para um componente novo ser simulado, é preciso incluir o modelo em `sim.js` com testes. Componentes reativos pedem
+  também análise no tempo, e não lineares pedem um método iterativo; o motor ainda não tem nenhum dos dois.
 - Montador: fonte de tensão contínua, resistor, interruptor, emenda e fios ideais; até 60 componentes e 120 fios.
   Não tem fonte de corrente, capacitor, diodo, LED nem transistor. Esses componentes aparecem só na Biblioteca.
 - A aula passo a passo do montador funciona com um único circuito alimentado, com até 16 nós e 40 componentes.

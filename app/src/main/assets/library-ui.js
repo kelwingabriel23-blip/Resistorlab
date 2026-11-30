@@ -70,5 +70,5 @@ window.LibraryUI = function (ui) {
         a.tool ? btn(TOOLS[a.tool], function () { ui.tool(a.tool); }, 'learn') : null);
     });
   }
-  return { screen: screen };
+  return { screen: screen, article: article };
 };
